@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Road Trip Chat ❤️</title>
+    <!-- We import PeerJS to handle the peer-to-peer connection for free -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <style>
+        body { 
+            background: linear-gradient(#a0d8ff, #ffe4e1); 
+            color: #333; 
+            font-family: 'Comic Sans MS', cursive; 
+            margin: 0; 
+            padding: 15px;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            box-sizing: border-box;
+        }
+        h1 { margin: 5px 0; font-size: 22px; text-align: center; }
+        
+        /* Connection Panel */
+        #setupPanel {
+            background: white;
+            padding: 15px;
+            border-radius: 15px;
+            margin-bottom: 15px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            font-size: 14px;
+        }
+        .code-box {
+            background: #f0f0f0;
+            padding: 8px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 16px;
+            display: inline-block;
+            margin: 5px 0;
+        }
+        input {
+            padding: 8px;
+            border: 1px solid #ffd1dc;
+            border-radius: 10px;
+            font-family: inherit;
+            outline: none;
+            width: 70%;
+            box-sizing: border-box;
+        }
+        button { 
+            background: #ff9a9e; 
+            color: white; 
+            border: none; 
+            padding: 8px 16px; 
+            margin: 5px; 
+            font-size: 14px; 
+            border-radius: 15px; 
+            cursor: pointer; 
+        }
+
+        /* Camera Stream */
+        #cameraContainer {
+            background: white;
+            padding: 8px;
+            border-radius: 15px;
+            margin-bottom: 10px;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        video { 
+            max-width: 100%; 
+            height: 140px; 
+            border-radius: 10px; 
+            border: 3px solid #ffd1dc;
+        }
+
+        /* Chat Area */
+        #chatArea {
+            flex: 1;
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+            background: rgba(255, 255, 255, 0.8);
+            border-radius: 15px;
+            padding: 15px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
+        }
+        #messages {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding-right: 5px;
+        }
+        .message {
+            padding: 10px;
+            border-radius: 12px;
+            max-width: 75%;
+            word-break: break-word;
+            font-size: 14px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .message img {
+            max-width: 100%;
+            border-radius: 8px;
+            margin-top: 5px;
+            display: block;
+        }
+        .my-message {
+            align-self: flex-end;
+            background: #e3f2fd; /* Light Blue */
+        }
+        .peer-message {
+            align-self: flex-start;
+            background: #fff0f3; /* Light Pink */
+        }
+        
+        /* Message Input */
+        #inputArea {
+            display: flex;
+            gap: 5px;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>🚗 Road Trip Chat ❤️</h1>
+    
+    <!-- Step 1: Connect to each other -->
+    <div id="setupPanel">
+        <div id="myIdContainer">
+            <p>Your Join Code (Send this to your partner):</p>
+            <div id="myId" class="code-box">Generating...</div>
+        </div>
+        <hr style="border: 0; border-top: 1px solid #ffd1dc; margin: 15px 0;">
+        <div>
+            <p>Or paste your partner's code here to connect:</p>
+            <input type="text" id="peerIdInput" placeholder="Paste code here...">
+            <button onclick="connectToPeer()">Connect 🔗</button>
+        </div>
+    </div>
+
+    <!-- Camera Preview -->
+    <div id="cameraContainer">
+        <video id="video" autoplay playsinline muted></video>
+    </div>
+
+    <!-- Step 2: The actual Chat Screen -->
+    <div id="chatArea">
+        <div id="messages"></div>
+        <div id="inputArea">
+            <input type="text" id="chatInput" placeholder="Type a message..." onkeypress="handleKeyPress(event)">
+            <button onclick="sendTextMessage()">Send</button>
+            <button id="snapBtn" onclick="sendPhotoMessage()">📸</button>
+        </div>
+    </div>
+
+    <script>
+        let peer = null;
+        let conn = null;
+        let stream = null;
+        const video = document.getElementById('video');
+        const messagesDiv = document.getElementById('messages');
+        const chatInput = document.getElementById('chatInput');
+
+        // Initialize PeerJS
+        // It connects to a free public cloud server just to help find each other
+        peer = new Peer();
+
+        peer.on('open', (id) => {
+            document.getElementById('myId').textContent = id;
+        });
+
+        // Handle incoming connections
+        peer.on('connection', (incomingConn) => {
+            conn = incomingConn;
+            setupConnectionHandlers();
+            startCamera();
+        });
+
+        // Connect to a peer using their ID
+        function connectToPeer() {
+            const peerId = document.getElementById('peerIdInput').value.trim();
+            if (!peerId) return;
+
+            conn = peer.connect(peerId);
+            setupConnectionHandlers();
+            startCamera();
+        }
+
+        // Handle messaging events once connected
+        function setupConnectionHandlers() {
+            conn.on('open', () => {
+                document.getElementById('setupPanel').style.display = 'none';
+                document.getElementById('chatArea').style.display = 'flex';
+                appendSystemMessage("Connected! You can now chat and snap photos ❤️");
+            });
+
+            conn.on('data', (data) => {
+                if (data.type === 'text') {
+                    appendMessage(data.text, 'peer-message', null);
+                } else if (data.type === 'photo') {
+                    appendMessage("📸 Received a photo!", 'peer-message', data.image);
+                }
+            });
+
+            conn.on('close', () => {
+                appendSystemMessage("Connection lost. Refresh to reconnect.");
+            });
+        }
+
+        // Start local camera stream
+        async function startCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: "user" },
+                    audio: false
+                });
+                video.srcObject = stream;
+                document.getElementById('cameraContainer').style.display = 'flex';
+                video.play().catch(e => console.log(e));
+            } catch (err) {
+                console.error("Camera failed:", err);
+            }
+        }
+
+        // Send plain text
+        function sendTextMessage() {
+            const text = chatInput.value.trim();
+            if (!text || !conn) return;
+
+            conn.send({ type: 'text', text: text });
+            appendMessage(text, 'my-message', null);
+            chatInput.value = "";
+        }
+
+        // Trigger send on Enter key
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') {
+                sendTextMessage();
+            }
+        }
+
+        // Capture photo and send P2P
+        function sendPhotoMessage() {
+            if (!video.videoWidth || !conn) return;
+
+            const canvas = document.createElement('canvas');
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            canvas.getContext('2d').drawImage(video, 0, 0);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.5); // Slightly compressed for fast P2P transfer
+
+            conn.send({ type: 'photo', image: dataUrl });
+            appendMessage("📸 You sent a photo!", 'my-message', dataUrl);
+        }
+
+        // Append message to chat screen
+        function appendMessage(text, className, imageDataUrl) {
+            const msg = document.createElement('div');
+            msg.className = `message ${className}`;
+            
+            let html = `<div>${text}</div>`;
+            if (imageDataUrl) {
+                html += `<img src="${imageDataUrl}" alt="Memory">`;
+            }
+            msg.innerHTML = html;
+            messagesDiv.appendChild(msg);
+            messagesDiv.scrollTop = messagesDiv.scrollHeight;
+        }
+
+        function appendSystemMessage(text) {
+            const msg = document.createElement('div');
+            msg.style.alignSelf = 'center';
+            msg.style.fontSize = '12px';
+            msg.style.color = '#777';
+            msg.style.margin = '10px 0';
+            msg.textContent = text;
+            messagesDiv.appendChild(msg);
+        }
+
+        window.addEventListener('beforeunload', () => {
+            if (stream) stream.getTracks().forEach(track => track.stop());
+            if (peer) peer.destroy();
+        });
+    </script>
+</body>
+</html>
